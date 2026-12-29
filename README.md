@@ -1,7 +1,8 @@
 # Hello World on ECS Fargate
 
 A Python WSGI service served by Gunicorn on port 8080. `GET /` returns the
-message, version and Git commit. `GET /health` is the ECS container health check.
+message, version and Git commit. ECS checks `GET /health`, which returns the
+health status and version.
 
 ## First deployment
 
