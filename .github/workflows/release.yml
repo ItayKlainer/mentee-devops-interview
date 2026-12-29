@@ -1,0 +1,72 @@
+name: Test and release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: production
+      queue: max
+    env:
+      AWS_REGION: eu-west-2
+      STACK: ${{ vars.AWS_STACK_NAME }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute release version
+        run: |
+          version=$(bash scripts/version.sh)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build and smoke test the exact image to publish
+        run: |
+          docker build --platform linux/amd64 --provenance=false \
+            --build-arg APP_VERSION="$VERSION" --build-arg GIT_SHA="$GITHUB_SHA" \
+            -t "hello:$VERSION" .
+          bash scripts/smoke.sh "hello:$VERSION" "$VERSION" "$GITHUB_SHA"
+
+      - name: Assume the deployment role with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: release-${{ github.run_id }}
+
+      - name: Publish immutable ECR image
+        run: bash scripts/publish.sh
+
+      - name: Deploy the digest if this commit is still the main branch tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer push superseded this release. Image retained in ECR." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash scripts/deploy.sh
