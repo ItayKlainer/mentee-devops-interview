@@ -24,9 +24,10 @@ class ServiceTests(unittest.TestCase):
         })
 
     def test_health(self):
-        status, body = self.request("/health")
+        with patch.object(hello_world, "VERSION", "1.2.3"):
+            status, body = self.request("/health")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"status": "ok"})
+        self.assertEqual(json.loads(body), {"status": "ok", "version": "1.2.3"})
 
     def test_unknown_path(self):
         self.assertEqual(self.request("/missing")[0], 404)

@@ -18,7 +18,7 @@ def app(environ, start_response):
         headers.append(("Allow", "GET, HEAD"))
         result = {"error": "Method not allowed"}
     elif path == "/health":
-        result = {"status": "ok"}
+        result = {"status": "ok", "version": VERSION}
     elif path == "/":
         result = {"message": "Hello, world!", "version": VERSION, "commit": REVISION}
     else:
